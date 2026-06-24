@@ -1,0 +1,97 @@
+{
+  "author": {
+    "id": "MDQ6VXNlcjExOTcxOA==",
+    "is_bot": false,
+    "login": "mhagger",
+    "name": "Michael Haggerty"
+  },
+  "baseRefName": "main",
+  "body": "This is basically one of two versions of this patch series. [The other one](https://github.com/github/go-pipe/pull/20) adds an optional second `Stage2` interface instead of modifying `Stage`, thereby remaining backwards compatible and avoiding the need for a major version bump. This version is less awkward and requires less code, but is not entirely backwards compatible, so it would require a major version bump. The two patch series have the first six patches in common and differ only in the last two.\r\n\r\nThe old `Stage` interface, and in particular its `Start()` method, was not ideal. `Start()` was responsible for creating its own stdout, without knowledge of what will be consuming it.\r\n\r\nIn practice, there are only two main stages:\r\n\r\n* `commandStage` ultimately runs a subprocess, which needs an `*os.File` as both stdin and stdout. The old code created its stdout using `cmd.StdoutPipe()`, which creates an `*os.File`.\r\n\r\n* `goStage` runs a Go function, which should be happy with any kind of `io.ReadCloser` / `io.WriteCloser` for its stdin and stdout. The old code created its stdout using `io.Pipe()`, which _doesn't_ return an `*os.File`.\r\n\r\nThere are some scenarios where the old behavior was not ideal:\r\n\r\n1. If a `goStage` was followed by a `commandStage`, the `commandStage` would had to consume the non-`*os.File` stdin that was created by the former. But since an external command requires an `*os.File`, `exec.Cmd` had to create an `os.Pipe()` internally and create an extra goroutine to copy from the `io.Reader` to the pipe. This is not only wasteful, but also meant that the `goStage` was not informed when the subprocess terminated or closed its stdin. (For example, the copy goroutine could block waiting to read from the `io.Reader`.)\r\n\r\n2. If `Pipeline.stdout` was set, then an extra stage was always needed to copy from the output of the last stage to `Pipeline.stdout`. But:\r\n\r\n   * If the last stage was a `commandStage` and `Pipeline.stdout` was an `*os.File`, then this copy was unnecessary; the subprocess could instead have written directly to the corresponding file descriptor. This was wasteful, and also lead to cases where the subprocess couldn't detect that `Pipeline.stdout` had been closed.\r\n\r\n   * If the last stage was a `goStage`, then the copy was also unnecessary; the stage could have written directly to `Pipeline.stdout` whatever its type.\r\n\r\nProblem (1) could have been fixed by changing `goStage` to always use `os.Pipe()` to create its stdout pipe. But that would be wasteful if two `goStage`s were adjacent, in which case they could use a cheaper `io.Pipe()` instead. And it wouldn't solve problem (2) at all.\r\n\r\nBoth problems can only be solved by considering both the producer _and_ the consumer of the stdin and stdout of any stage. If either end is a `commandStage`, then it is preferable to us `os.Pipe()`. If both ends are `goStage`s, then it is preferable to use `io.Pipe()`. And if `Pipeline.Stdout` is set, the last stage should write directly into it whenever possible.\r\n\r\nThis PR solves the problem by changing the `Stage` interface to add a `Preferences()` method and change the signature of the `Start()` method:\r\n\r\n    Preferences() StagePreferences\r\n    Start(\r\n        ctx context.Context, env Env,\r\n\tstdin io.ReadCloser, stdout io.WriteCloser,\r\n    ) error\r\n\r\nThe first indicates what kind of stdin/stdout the stage prefers, and the second starts up the stage with a `stdin` and `stdout` that are provided by the caller, rather than letting the stage return its own stdout.\r\n\r\nNow, when a stage is added to a `Pipeline`, then `Pipeline.Start()` uses the first method to figure out what kind of pipes are preferred between this stage and its neighbors, then the second is called to start the stage with the preferred type of pipe if possible. It also passes `Pipeline.stdout` into the last stage rather than copying the data an extra time.\r\n\r\nNote that this is a backwards-incompatible change, and thus will require a change to v2. Any clients that implement their own `Stage` will have to change their stage to conform to the new interface.\r\n\r\nHowever, clients that only create stages using the functions in this package (e.g., `pipe.Command()`, `pipe.CommandStage()`, `pipe.Function()`, `pipe.LinewiseFunction()`, etc.) should continue to work without changes, since those functions' signatures haven't changed. Such clients will get the benefit of the new behavior. For example, the benchmarks `BenchmarkMoreDataBuffered` and `BenchmarkMoreDataUnbuffered` (admittedly, worst cases for the old code) are sped up by roughly 2.25x and 6.6x, respectively:\r\n\r\n```\r\nsnare:~/github/proj/go-pipe/git(main-bench)$ /bin/time go test -bench=. -benchtime=10s ./pipe/pipeline_test.go\r\ngoos: linux\r\ngoarch: amd64\r\ncpu: Intel(R) Xeon(R) W-2255 CPU @ 3.70GHz\r\nBenchmarkSingleProgram-20         \t    8497\t   1383275 ns/op\r\nBenchmarkTenPrograms-20           \t    2186\t   5388075 ns/op\r\nBenchmarkTenFunctions-20          \t   37605\t    324808 ns/op\r\nBenchmarkTenMixedStages-20        \t    3380\t   3565218 ns/op\r\nBenchmarkMoreDataUnbuffered-20    \t      25\t 423838490 ns/op\r\nBenchmarkMoreDataBuffered-20      \t      44\t 261734773 ns/op\r\nPASS\r\nok  \tcommand-line-arguments\t76.120s\r\n172.91user 91.15system 1:16.56elapsed 344%CPU (0avgtext+0avgdata 114080maxresident)k\r\n0inputs+7768outputs (40major+3819487minor)pagefaults 0swaps\r\n\r\nsnare:~/github/proj/go-pipe/git(version-2)$ /bin/time go test -bench=. -benchtime=10s ./pipe/pipeline_test.go\r\ngoos: linux\r\ngoarch: amd64\r\ncpu: Intel(R) Xeon(R) W-2255 CPU @ 3.70GHz\r\nBenchmarkSingleProgram-20         \t    8458\t   1366214 ns/op\r\nBenchmarkTenPrograms-20           \t    2233\t   5296019 ns/op\r\nBenchmarkTenFunctions-20          \t   42453\t    289761 ns/op\r\nBenchmarkTenMixedStages-20        \t    3398\t   3497226 ns/op\r\nBenchmarkMoreDataUnbuffered-20    \t     177\t  64410211 ns/op\r\nBenchmarkMoreDataBuffered-20      \t     100\t 115728132 ns/op\r\nPASS\r\nok  \tcommand-line-arguments\t82.751s\r\n175.42user 142.81system 1:23.21elapsed 382%CPU (0avgtext+0avgdata 114080maxresident)k\r\n0inputs+7776outputs (42major+3883888minor)pagefaults 0swaps\r\n```\r\n\r\nAlso, look how much simpler `testMemoryLimit()` has become, since it doesn't need the awkward workaround that was previously required.\r\n\r\nIn terms of backwards compatibility, some applications might notice a difference with the new pipe structure. The difference should usually be an improvement, for example lower resource consumption and less risk of deadlock. It is conceivable that some applications were in some way relying on the delayed completion of pipelines when an `io.Pipe` was closed, though I'm having trouble imagining scenarios like that in the real world.\r\n\r\n/cc @elhmn, @migue, @znull, @spraints as people who might have thoughts on this.\r\n\r\nSee also #20 for another alternative.\r\n",
+  "createdAt": "2023-12-17T22:06:48Z",
+  "files": [
+    {
+      "additions": 82,
+      "changeType": "MODIFIED",
+      "deletions": 24,
+      "path": "pipe/command.go"
+    },
+    {
+      "additions": 2,
+      "changeType": "MODIFIED",
+      "deletions": 1,
+      "path": "pipe/command_test.go"
+    },
+    {
+      "additions": 4,
+      "changeType": "ADDED",
+      "deletions": 0,
+      "path": "pipe/export_test.go"
+    },
+    {
+      "additions": 34,
+      "changeType": "MODIFIED",
+      "deletions": 7,
+      "path": "pipe/function.go"
+    },
+    {
+      "additions": 0,
+      "changeType": "DELETED",
+      "deletions": 62,
+      "path": "pipe/iocopier.go"
+    },
+    {
+      "additions": 20,
+      "changeType": "MODIFIED",
+      "deletions": 10,
+      "path": "pipe/memorylimit.go"
+    },
+    {
+      "additions": 20,
+      "changeType": "MODIFIED",
+      "deletions": 37,
+      "path": "pipe/memorylimit_test.go"
+    },
+    {
+      "additions": 48,
+      "changeType": "MODIFIED",
+      "deletions": 13,
+      "path": "pipe/nop_closer.go"
+    },
+    {
+      "additions": 376,
+      "changeType": "ADDED",
+      "deletions": 0,
+      "path": "pipe/pipe_matching_test.go"
+    },
+    {
+      "additions": 135,
+      "changeType": "MODIFIED",
+      "deletions": 87,
+      "path": "pipe/pipeline.go"
+    },
+    {
+      "additions": 163,
+      "changeType": "MODIFIED",
+      "deletions": 74,
+      "path": "pipe/pipeline_test.go"
+    },
+    {
+      "additions": 1,
+      "changeType": "MODIFIED",
+      "deletions": 5,
+      "path": "pipe/scanner.go"
+    },
+    {
+      "additions": 125,
+      "changeType": "MODIFIED",
+      "deletions": 13,
+      "path": "pipe/stage.go"
+    }
+  ],
+  "headRefName": "version-2",
+  "labels": [],
+  "number": 21,
+  "title": "Change the `Stage` interface to make stdin/stdout handling more flexible",
+  "updatedAt": "2023-12-17T22:06:49Z",
+  "url": "https://github.com/github/go-pipe/pull/21"
+}
