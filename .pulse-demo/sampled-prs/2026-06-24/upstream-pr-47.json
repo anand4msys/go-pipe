@@ -1,0 +1,42 @@
+{
+  "author": {
+    "is_bot": true,
+    "login": "app/dependabot"
+  },
+  "baseRefName": "main",
+  "body": "Bumps [golang.org/x/sync](https://github.com/golang/sync) from 0.19.0 to 0.20.0.\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/golang/sync/commit/ec11c4a93de22cde2abe2bf74d70791033c2464c\"><code>ec11c4a</code></a> errgroup: fix a typo in the documentation</li>\n<li><a href=\"https://github.com/golang/sync/commit/1a583072c11b16c643c8f6051ff1fab5a424d0a9\"><code>1a58307</code></a> all: modernize interface{} -&gt; any</li>\n<li><a href=\"https://github.com/golang/sync/commit/3172ca581eb96530283f713311f81df986c19932\"><code>3172ca5</code></a> all: upgrade go directive to at least 1.25.0 [generated]</li>\n<li>See full diff in <a href=\"https://github.com/golang/sync/compare/v0.19.0...v0.20.0\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=golang.org/x/sync&package-manager=go_modules&previous-version=0.19.0&new-version=0.20.0)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>",
+  "createdAt": "2026-03-09T23:08:29Z",
+  "files": [
+    {
+      "additions": 2,
+      "changeType": "MODIFIED",
+      "deletions": 4,
+      "path": "go.mod"
+    },
+    {
+      "additions": 2,
+      "changeType": "MODIFIED",
+      "deletions": 4,
+      "path": "go.sum"
+    }
+  ],
+  "headRefName": "dependabot/go_modules/golang.org/x/sync-0.20.0",
+  "labels": [
+    {
+      "color": "0366d6",
+      "description": "Pull requests that update a dependency file",
+      "id": "LA_kwDOIXuEhc8AAAACOgb_0g",
+      "name": "dependencies"
+    },
+    {
+      "color": "16e2e2",
+      "description": "Pull requests that update go code",
+      "id": "LA_kwDOIXuEhc8AAAACOgb_1Q",
+      "name": "go"
+    }
+  ],
+  "number": 47,
+  "title": "Bump golang.org/x/sync from 0.19.0 to 0.20.0",
+  "updatedAt": "2026-03-09T23:08:30Z",
+  "url": "https://github.com/github/go-pipe/pull/47"
+}
