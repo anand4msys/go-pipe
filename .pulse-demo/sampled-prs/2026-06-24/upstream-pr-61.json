@@ -1,0 +1,85 @@
+{
+  "author": {
+    "id": "MDQ6VXNlcjExOTcxOA==",
+    "is_bot": false,
+    "login": "mhagger",
+    "name": "Michael Haggerty"
+  },
+  "baseRefName": "main",
+  "body": "Some abstractions were struggling desperately to get out. Here they are.\r\n\r\n## `EventError`\r\n\r\nThe `Event` type is a little bit weird. It's construed as an event, but really it represents errors, and its actual raison d'\u00eatre is for logging. I'm still not happy about the whole idea, but for now I've changed `Event` to implement `error` and renamed it to `EventError` (also aliased to `Event`). This means that the `eventHandler` doesn't have to be handed down through the stages when running a pipeline, which is useful since we now support compound stages (for more about that, read on\u2026).\r\n\r\n## `Pipe`\r\n\r\nThe only thing that could be run by this package was a `Pipeline`, which was a chain of `Stage`s strung together with pipes. But \"a chain of `Stage`s strung together with pipes\" is itself a thing that behaves like a `Stage`. So add a new type, `Pipe`, that represents exactly that and implements the `Stage` interface. A `Pipe` can be used wherever any other `Stage` can be used. In particular, somebody could hand you a `Pipe` as a sort of prefabricated part of a pipeline, and you could insert it into your own `Pipeline` as a component, along with other stages that feed it inputs or process its outputs.\r\n\r\nBut then once we have the concept of a `Pipe`, which knows how to manage sub-stages and run them as a unit, `Pipeline` doesn't need to duplicate that knowledge. So change the implementation of `Pipeline` to use a `Pipe` internally. When it comes time to run a `Pipeline`, it only has to start that single `Pipe` stage, and the latter does all of the work.\r\n\r\n## `runner`\r\n\r\nNow you notice that, aside from helper methods to assemble the `Pipe`, a `Pipeline` doesn't really care that the (single!) stage that it runs has to be a `Pipe`. It could be any kind of single `Stage`!\r\n\r\nSo extract the code for starting up a stage into a new private type, `runner`. A `runner` knows how to set up the environment as well as the stdin and stdout for any `Stage` and then run the stage using methods `start()`, `run()`, or `output()`. Change `Pipeline` into a thin wrapper around a `runner` and a `Pipe` (while preserving its same external interface).\r\n\r\n## `Config`\r\n\r\nFinally, client code has shown a need to use a `NewPipeFn` interface to create `Pipeline`s. The reason is that often a whole app wants to add the same options uniformly to all pipelines that are created within that app. This is something that the library can make easier.\r\n\r\nSo add a `Config` type, which allows options to be stored in it. This type is immutable, but one `Config` can be derived from another with added options:\r\n\r\n* `func (cfg *Config) WithOption(option ConfigOption) *Config`\r\n* `func (cfg *Config) WithOptions(options ...ConfigOption) *Config`\r\n\r\n`Config` has a method that allow a pipeline to be created using it:\r\n\r\n* `func (cfg *Config) NewPipeline(options ...Option) *Pipeline`\r\n\r\nIt also has methods that allow stages (i.e., including compound stages like `Pipe`) to be run directly, allowing additional options to be specified at runtime:\r\n\r\n* `func (cfg *Config) Start(ctx context.Context, stage Stage, options ...Option) (WaitFunc, error)`\r\n* `func (cfg *Config) Run(ctx context.Context, stage Stage, options ...Option) error`\r\n* `func (cfg *Config) Output(ctx context.Context, stage Stage, options ...Option) ([]byte, error)`\r\n\r\nI anticipate that this new style will be more natural and will gradually replace the old. Instead of\r\n\r\n    p := newPipeFn(pipe.WithStdin(f), pipe.WithStdout(os.Stdout))\r\n    p.Add(\r\n        pipe.Command(...),\r\n        pipe.LinewiseFunction(...),\r\n    )\r\n    err := p.Run(ctx)\r\n\r\nthe new alternative looks like\r\n\r\n    p := pipe.NewPipe(\r\n        pipe.Command(...),\r\n        pipe.LinewiseFunction(...),\r\n    )\r\n    err := pipeCfg.Run(ctx, p, pipe.WithStdin(f), pipe.WithStdout(os.Stdout))\r\n\r\nMoreover, `Config` is a place that we can add more configurability in the future; for example, we could add a `NewCommand()` method that by default calls `exec.Command()`, but that allows the user to configure it to do something different, like running the command with reduced permissions or with resource limitations.\r\n\r\n## Conclusion\r\n\r\nThe changes in this PR didn't require any changes to the test suite aside from a couple trivial changes to tests that used private methods. Well, actually it still needs some tests that use the _new_ features, but at least we know that `Pipeline` still works as it did before.\r\n\r\nIt does, however, change some types in ways that would not strictly be backwards compatible (especially, the `Options` type is now an interface, not a function type). That is why I would like to get these changes in before v2 is officially released.\r\n\r\n/cc @znull\r\n",
+  "createdAt": "2026-06-16T12:02:49Z",
+  "files": [
+    {
+      "additions": 10,
+      "changeType": "MODIFIED",
+      "deletions": 3,
+      "path": "pipe/command.go"
+    },
+    {
+      "additions": 79,
+      "changeType": "ADDED",
+      "deletions": 0,
+      "path": "pipe/config.go"
+    },
+    {
+      "additions": 7,
+      "changeType": "MODIFIED",
+      "deletions": 3,
+      "path": "pipe/env_stage_test.go"
+    },
+    {
+      "additions": 29,
+      "changeType": "ADDED",
+      "deletions": 0,
+      "path": "pipe/event_error.go"
+    },
+    {
+      "additions": 26,
+      "changeType": "MODIFIED",
+      "deletions": 6,
+      "path": "pipe/function.go"
+    },
+    {
+      "additions": 47,
+      "changeType": "ADDED",
+      "deletions": 0,
+      "path": "pipe/one_use.go"
+    },
+    {
+      "additions": 263,
+      "changeType": "ADDED",
+      "deletions": 0,
+      "path": "pipe/options.go"
+    },
+    {
+      "additions": 327,
+      "changeType": "ADDED",
+      "deletions": 0,
+      "path": "pipe/pipe.go"
+    },
+    {
+      "additions": 27,
+      "changeType": "MODIFIED",
+      "deletions": 437,
+      "path": "pipe/pipeline.go"
+    },
+    {
+      "additions": 103,
+      "changeType": "MODIFIED",
+      "deletions": 7,
+      "path": "pipe/pipeline_test.go"
+    },
+    {
+      "additions": 176,
+      "changeType": "ADDED",
+      "deletions": 0,
+      "path": "pipe/runner.go"
+    }
+  ],
+  "headRefName": "pipe-and-runner-and-config",
+  "labels": [],
+  "number": 61,
+  "title": "Add some ergonomic features: `Pipe`, `runner`, and `Config`",
+  "updatedAt": "2026-06-20T16:33:41Z",
+  "url": "https://github.com/github/go-pipe/pull/61"
+}
